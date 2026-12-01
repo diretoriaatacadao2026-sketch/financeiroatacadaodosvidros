@@ -26,6 +26,7 @@ export type Database = {
           matched_tx_id: string | null
           statement_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -81,6 +82,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           bank_hint?: string | null
           company_id?: string | null
@@ -131,6 +133,7 @@ export type Database = {
           name: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           company_id: string
           created_at?: string
@@ -170,6 +173,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           closing_date: string
           company_id: string
@@ -221,6 +225,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           account_id: string
           amount: number
@@ -287,6 +292,7 @@ export type Database = {
           slug: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -317,6 +323,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           amount?: number
           company_id: string
@@ -367,6 +374,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           amount: number
           carry_amount?: number
@@ -436,6 +444,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           company_id: string
@@ -488,6 +497,7 @@ export type Database = {
           updated_by: string | null
           vehicle_id: string
         }
+        ComputedFields: never
         Insert: {
           company_id: string
           created_at?: string
@@ -575,6 +585,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           client_name?: string | null
           comment?: string | null
@@ -630,6 +641,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           company_id?: string | null
@@ -670,6 +682,7 @@ export type Database = {
           id: string
           status: Database["public"]["Enums"]["profile_status"]
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string | null
@@ -693,6 +706,7 @@ export type Database = {
           id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           company_id: string
           created_at?: string
@@ -721,6 +735,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -745,6 +760,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           company_id: string
@@ -784,6 +800,7 @@ export type Database = {
           full_name: string | null
           id: string | null
         }
+        ComputedFields: never
         Insert: {
           full_name?: string | null
           id?: string | null
