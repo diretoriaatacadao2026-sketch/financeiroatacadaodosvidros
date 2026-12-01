@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useSuspenseQuery, useQueryClient, queryOptions } from "@tanstack/react-query";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,9 +35,10 @@ import { useAuth } from "@/lib/auth";
 import { brl, dateBR, PAYMENT_METHODS } from "@/lib/format";
 import { useUserNames } from "@/lib/use-user-names";
 import { CashClosingImportDialog } from "@/components/CashClosingImportDialog";
-import { Plus, ArrowUpRight, ArrowDownRight, Trash2, Lock, Unlock, Pencil, Check, X } from "lucide-react";
+import { Plus, ArrowUpRight, ArrowDownRight, Trash2, Lock, Unlock, Pencil, Check, X, Search } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { fetchAllRows } from "@/lib/fetch-all";
 
 export const Route = createFileRoute("/_authenticated/caixa")({
   ssr: false,
@@ -128,18 +129,37 @@ const txQuery = (companyId: string | "all") =>
   queryOptions({
     queryKey: ["caixa-tx", companyId],
     queryFn: async () => {
-      let q = supabase
-        .from("cash_transactions")
-        .select("id, number, tx_date, client_name, budget_number, description, amount, payment_method, tx_type, company_id, account_id, created_by")
-        .order("tx_date", { ascending: false })
-        .order("number", { ascending: false })
-        .limit(500);
-      if (companyId !== "all") q = q.eq("company_id", companyId);
-      const { data, error } = await q;
-      if (error) throw error;
-      return (data ?? []) as Tx[];
+      // Busca todas as páginas (o backend devolve no máximo 1000 por vez),
+      // senão os filtros de data/valor só enxergariam os lançamentos mais
+      // recentes e dariam resultado incompleto.
+      return fetchAllRows<Tx>(() => {
+        let q = supabase
+          .from("cash_transactions")
+          .select("id, number, tx_date, client_name, budget_number, description, amount, payment_method, tx_type, company_id, account_id, created_by")
+          .order("tx_date", { ascending: false })
+          .order("number", { ascending: false });
+        if (companyId !== "all") q = q.eq("company_id", companyId);
+        return q as never;
+      });
     },
   });
+
+// "José da Silva" e "jose da silva" são o mesmo nome para o filtro.
+const norm = (v: string | null | undefined) =>
+  String(v ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+// Aceita "1234,56", "1.234,56" e "1234.56".
+const parseAmount = (v: string): number | null => {
+  const s = v.trim().replace(/[R$\s]/g, "");
+  if (!s) return null;
+  const fixed = s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s;
+  const n = Number(fixed);
+  return isFinite(n) ? n : null;
+};
 
 function CaixaPage() {
   const { hasRole } = useAuth();
@@ -148,6 +168,15 @@ function CaixaPage() {
   const canDelete = hasRole(["admin", "financeiro"]);
   const [companyFilter, setCompanyFilter] = useState<string>("all");
   const [supplyDate, setSupplyDate] = useState<string>(todayISO());
+
+  // Filtros da lista de lançamentos
+  const [nameFilter, setNameFilter] = useState("");
+  const [budgetFilter, setBudgetFilter] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [amountMin, setAmountMin] = useState("");
+  const [amountMax, setAmountMax] = useState("");
+  const [visibleCount, setVisibleCount] = useState(200);
 
   const { data: base } = useSuspenseQuery(baseQuery);
   const { data: tx } = useSuspenseQuery(txQuery(companyFilter));
@@ -161,6 +190,45 @@ function CaixaPage() {
     [allClosings]
   );
   const isDayLocked = (companyId: string, txDate: string) => closedDaySet.has(`${companyId}|${txDate}`);
+
+  const filteredTx = useMemo(() => {
+    const name = norm(nameFilter);
+    const budget = norm(budgetFilter);
+    const min = parseAmount(amountMin);
+    const max = parseAmount(amountMax);
+    return tx.filter((t) => {
+      if (name && !norm(t.client_name).includes(name)) return false;
+      if (budget && !norm(t.budget_number).includes(budget)) return false;
+      if (dateFrom && t.tx_date < dateFrom) return false;
+      if (dateTo && t.tx_date > dateTo) return false;
+      const v = Number(t.amount);
+      if (min !== null && v < min) return false;
+      if (max !== null && v > max) return false;
+      return true;
+    });
+  }, [tx, nameFilter, budgetFilter, dateFrom, dateTo, amountMin, amountMax]);
+
+  // Ao trocar qualquer filtro, a lista volta a mostrar só o primeiro bloco.
+  useEffect(() => { setVisibleCount(200); }, [filteredTx]);
+
+  const filteredTotal = useMemo(
+    () => filteredTx.reduce((s, t) => s + (t.tx_type === "entrada" ? Number(t.amount) : -Number(t.amount)), 0),
+    [filteredTx]
+  );
+
+  const hasFilters =
+    !!nameFilter || !!budgetFilter || !!dateFrom || !!dateTo ||
+    !!amountMin || !!amountMax || companyFilter !== "all";
+
+  const clearFilters = () => {
+    setNameFilter("");
+    setBudgetFilter("");
+    setDateFrom("");
+    setDateTo("");
+    setAmountMin("");
+    setAmountMax("");
+    setCompanyFilter("all");
+  };
 
 
   const totals = useMemo(() => {
@@ -442,7 +510,90 @@ function CaixaPage() {
       <Card className="overflow-hidden">
         <div className="border-b p-4">
           <h3 className="font-semibold">Lançamentos</h3>
-          <p className="text-xs text-muted-foreground">{tx.length} registros</p>
+          <p className="text-xs text-muted-foreground">
+            {filteredTx.length} de {tx.length} registros
+            {hasFilters && (
+              <> · saldo dos filtrados: <span className="font-medium text-foreground">{brl(filteredTotal)}</span></>
+            )}
+          </p>
+
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <div className="space-y-1">
+              <Label htmlFor="f_name" className="text-xs text-muted-foreground">Nome</Label>
+              <div className="relative">
+                <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="f_name"
+                  value={nameFilter}
+                  onChange={(e) => setNameFilter(e.target.value)}
+                  placeholder="Cliente"
+                  className="h-8 w-44 pl-7"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="f_company" className="text-xs text-muted-foreground">Empresa</Label>
+              <Select value={companyFilter} onValueChange={setCompanyFilter}>
+                <SelectTrigger id="f_company" className="h-8 w-44"><SelectValue placeholder="Todas" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todas as empresas</SelectItem>
+                  {base.companies.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="f_budget" className="text-xs text-muted-foreground">Orçamento</Label>
+              <Input
+                id="f_budget"
+                value={budgetFilter}
+                onChange={(e) => setBudgetFilter(e.target.value)}
+                placeholder="Nº orçamento"
+                className="h-8 w-32"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="f_from" className="text-xs text-muted-foreground">Data de</Label>
+              <Input id="f_from" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-8 w-36" />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="f_to" className="text-xs text-muted-foreground">Data até</Label>
+              <Input id="f_to" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-8 w-36" />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="f_min" className="text-xs text-muted-foreground">Valor de</Label>
+              <Input
+                id="f_min"
+                inputMode="decimal"
+                value={amountMin}
+                onChange={(e) => setAmountMin(e.target.value)}
+                placeholder="0,00"
+                className="h-8 w-24 text-right"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="f_max" className="text-xs text-muted-foreground">Valor até</Label>
+              <Input
+                id="f_max"
+                inputMode="decimal"
+                value={amountMax}
+                onChange={(e) => setAmountMax(e.target.value)}
+                placeholder="0,00"
+                className="h-8 w-24 text-right"
+              />
+            </div>
+
+            {hasFilters && (
+              <Button type="button" variant="ghost" size="sm" className="h-8" onClick={clearFilters}>
+                <X className="mr-1 h-3.5 w-3.5" /> Limpar filtros
+              </Button>
+            )}
+          </div>
         </div>
         <div className="overflow-x-auto">
           <Table>
@@ -462,14 +613,14 @@ function CaixaPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {tx.length === 0 && (
+              {filteredTx.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={11} className="py-10 text-center text-muted-foreground">
-                    Nenhum lançamento ainda.
+                    {tx.length === 0 ? "Nenhum lançamento ainda." : "Nenhum lançamento com esses filtros."}
                   </TableCell>
                 </TableRow>
               )}
-              {tx.map((t) => {
+              {filteredTx.slice(0, visibleCount).map((t) => {
                 const acc = base.accounts.find((a) => a.id === t.account_id);
                 const comp = base.companies.find((c) => c.id === t.company_id);
                 const pm = PAYMENT_METHODS.find((p) => p.value === t.payment_method);
@@ -643,6 +794,18 @@ function CaixaPage() {
             </TableBody>
           </Table>
         </div>
+        {filteredTx.length > visibleCount && (
+          <div className="border-t p-3 text-center">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setVisibleCount((c) => c + 200)}
+            >
+              Mostrar mais {Math.min(200, filteredTx.length - visibleCount)} de {filteredTx.length - visibleCount}
+            </Button>
+          </div>
+        )}
       </Card>
     </div>
   );
